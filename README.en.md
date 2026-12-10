@@ -38,6 +38,7 @@ and "Reset demo" puts everything back.
 - [What it does](#what-it-does)
 - [A look around](#a-look-around)
 - [Install](#install)
+- [Updating](#updating)
 - [First steps](#first-steps)
 - [Telegram notifications](#telegram-notifications)
 - [Home Assistant sensors](#home-assistant-sensors)
@@ -94,6 +95,9 @@ and "Reset demo" puts everything back.
   the printer's camera.
 - **Home Assistant sensors** — temperature and humidity from your dryer and shelves,
   shown where they matter. Above the threshold, they light up and message you.
+- **Never miss a release** — when a new version lands on GitHub, the app shows a
+  pop-up with a "What's new" link and sends a Telegram message with the update
+  command. Works however you installed it.
 - **Drying control** — on compatible hubs such as the Anycubic ACE, drying starts
   right from the app, with per-material presets.
 - **Chamber light** — if the printer exposes its lamp as a power device, you switch it
@@ -118,8 +122,8 @@ and "Reset demo" puts everything back.
   [Spoolman](https://github.com/Donkie/Spoolman) in one click.
 - **Backups** — export and restore as a single JSON file: inventory, history, settings
   with integration keys, even the theme you picked.
-- **Your own server** — login-based access, printer keys stored encrypted, nothing
-  leaves the machine.
+- **Your own server** — login-based access, printer keys stored encrypted, your data
+  never leaves the machine.
 - **Two languages** — English and Russian, switched on the fly.
 - **Works on your phone too** — light and dark themes; a sidebar on the desktop and a
   bottom bar on the phone.
@@ -297,6 +301,34 @@ docker compose up -d
 
 ---
 
+## Updating
+
+Every six hours the app compares its version with the latest release on GitHub.
+When a new version is out:
+
+- a "A new version is available" pop-up shows once, with a "What's new" link;
+- the **Settings** footer keeps a note next to your version number;
+- if [Telegram](#telegram-notifications) is set up, you get a message with the update
+  commands — the "New version released" event, on by default.
+
+This works however you installed the app. Update the same way you installed:
+
+| Installed with | Update with |
+| --- | --- |
+| `setup.sh` script | `git pull && ./setup.sh` |
+| Plain `docker compose` | `docker compose pull && docker compose up -d` |
+| Portainer | **Stacks → your stack → Pull and redeploy** |
+| From source, `build.sh` | `git pull && ./build.sh && docker compose up -d` |
+
+The `latest` image is always the latest released version. To pin one, set
+`FT_VERSION=1.27.0` in `.env` or in the Portainer stack variables.
+`FT_VERSION=edge` gets fresh changes that haven't been released yet.
+
+The check only asks GitHub for the latest release number; none of your data is sent.
+If GitHub can't be reached, the app works as usual and tries again in an hour.
+
+---
+
 ## First steps
 
 1. Create the administrator account on first login.
@@ -329,6 +361,7 @@ send a test message and pick what you want:
 | Automatic deduction failed | On |
 | Spool running low, threshold configurable | On |
 | Humidity above the threshold | On |
+| New version released, with update commands | On |
 
 Next to the event list you pick a **time zone**. Only messages need it: the browser
 converts times to the device's zone on its own, while notification text is composed
@@ -440,7 +473,9 @@ No. Under **Settings → Spoolman import** enter the address and your spools com
 on their own. Re-importing skips the ones already added.
 
 **Does my data go to the cloud?**
-No. Everything runs on your server and lives in your database.
+No. Everything runs on your server and lives in your database. The app only reaches
+out to services you connect yourself (printer, Telegram, Home Assistant) and to
+GitHub, to learn the latest version number.
 
 **I forgot the admin password.**
 Reset the password hash directly in the database, or clear the `users` table if you
