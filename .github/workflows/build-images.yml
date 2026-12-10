@@ -55,8 +55,15 @@ jobs:
         uses: docker/metadata-action@v6
         with:
           images: ghcr.io/${{ github.repository }}/${{ matrix.component }}
+          # latest — только у выпущенной версии (тег vX.Y.Z). Если бы его ставила
+          # и сборка main, то при почти одновременном push main и тега latest
+          # мог достаться сборке «прошлая версия + коммиты», и пользователи
+          # получили бы ложное «доступна новая версия». Свежий main — тег edge.
+          flavor: |
+            latest=false
           tags: |
-            type=raw,value=latest,enable={{is_default_branch}}
+            type=raw,value=latest,enable=${{ github.ref_type == 'tag' }}
+            type=edge,branch=main
             type=semver,pattern={{version}}
             type=semver,pattern={{major}}.{{minor}}
             type=sha,format=short
