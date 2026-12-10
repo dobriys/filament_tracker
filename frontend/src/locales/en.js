@@ -653,6 +653,8 @@ export const EN = {
   "Доступна новая версия": "A new version is available",
   "Что нового": "What's new",
   "доступна новая версия": "update available",
+  "последний релиз": "latest release",
+  "Вышла новая версия": "New version released",
   "Быстрые действия и уведомления": "Quick actions & alerts",
   "Нет катушек с низким остатком.": "No spools are currently running low.",
   "Недавняя активность": "Recent activity",

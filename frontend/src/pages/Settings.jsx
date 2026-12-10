@@ -314,6 +314,7 @@ export default function Settings() {
     ["feed_changed", t("Подача изменилась (хаб сняли/поставили)")],
     ["spool_low", t("Катушка заканчивается")],
     ["humidity_high", t("Влажность выше порога")],
+    ["update_available", t("Вышла новая версия")],
   ];
 
   // К каким событиям можно приложить кадр с камеры — то же, что
@@ -1136,6 +1137,11 @@ export default function Settings() {
           {updateInfo?.update_available && (
             <> · <AriaLink href={updateInfo.release_url} target="_blank" rel="noreferrer" className="cursor-pointer rounded-sm font-medium text-brand-secondary outline-focus-ring hover:underline focus-visible:outline-2 focus-visible:outline-offset-2">
               {t("доступна новая версия")} <span className="font-mono">{updateInfo.latest_version}</span>
+            </AriaLink></>
+          )}
+          {updateInfo && !updateInfo.version_known && updateInfo.latest_version && (
+            <> · <AriaLink href={updateInfo.release_url} target="_blank" rel="noreferrer" className="cursor-pointer rounded-sm font-medium text-brand-secondary outline-focus-ring hover:underline focus-visible:outline-2 focus-visible:outline-offset-2">
+              {t("последний релиз")} <span className="font-mono">{updateInfo.latest_version}</span>
             </AriaLink></>
           )}
         </p>

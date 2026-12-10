@@ -9,7 +9,8 @@
     выдаёт события печати/сушки/доступности;
   - moonraker_sync шлёт «автосписание не удалось»;
   - print_job_service — «катушка заканчивается» после списания;
-  - environment_watch — «влажность выше порога» по датчикам Home Assistant.
+  - environment_watch — «влажность выше порога» по датчикам Home Assistant;
+  - update_check — «вышла новая версия» на GitHub.
 
 К событиям печати можно прикладывать кадр с камеры принтера (см.
 services/camera.py): свой выключатель PHOTO_ENABLED_KEY и свой набор событий
@@ -52,6 +53,7 @@ EVENTS: dict[str, bool] = {
     "feed_changed": True,
     "spool_low": True,
     "humidity_high": True,
+    "update_available": True,
 }
 
 # К каким событиям прикладывается кадр с камеры. Только печать: сушка, склад и
