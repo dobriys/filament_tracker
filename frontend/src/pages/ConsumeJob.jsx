@@ -128,6 +128,12 @@ export default function ConsumeJob() {
       ? `${(Number(job.total_filament_used_mm) / 1000).toFixed(2)} ${t("м")}`
       : "—";
 
+  const hasUsage = (tool) => Number(tool.used_g) > 0 || Number(tool.used_mm) > 0;
+  // Нет ни одного инструмента с расходом — списывать нечего, и сервер такую
+  // печать не примет. Кнопку блокируем, пока не выбрана хоть одна катушка.
+  const noUsage = !(job.tools || []).some(hasUsage);
+  const canConfirm = (job.tools || []).some((tool) => hasUsage(tool) && mapping[tool.tool_index]);
+
   const spoolItems = [
     { id: NONE, label: "—" },
     ...spools.map((s) => ({
@@ -144,6 +150,12 @@ export default function ConsumeJob() {
         subtitle={`${job.file_name} · ${job.slicer_name || "?"} ${t("· всего")} ${total}`}
       />
       {error && <Notice tone="error" className="mb-6" onClose={() => setError(null)}>{error}</Notice>}
+
+      {noUsage && (
+        <Notice tone="warning" className="mb-6" title={t("Принтер не передал расход по инструментам")}>
+          {t("Списать эту печать здесь не получится. Загрузите её файл в разделе «Загрузка gcode» или спишите вес в карточке катушки.")}
+        </Notice>
+      )}
 
       <Card>
         <CardHeader
@@ -221,7 +233,7 @@ export default function ConsumeJob() {
             </Notice>
           )}
           <div>
-            <Button size="md" isLoading={busy} onClick={confirm}>{t("Подтвердить списание")}</Button>
+            <Button size="md" isLoading={busy} isDisabled={!canConfirm} onClick={confirm}>{t("Подтвердить списание")}</Button>
           </div>
         </div>
       </Card>

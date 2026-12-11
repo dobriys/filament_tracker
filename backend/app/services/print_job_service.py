@@ -24,6 +24,9 @@ from app.models import (
 from app.services import notifications, settings_service, spool_service
 
 
+NOTHING_TO_CONSUME = "Нечего списывать: в печати нет данных о расходе филамента"
+
+
 class ConsumptionError(Exception):
     def __init__(self, problems: list[dict]):
         self.problems = problems
@@ -233,6 +236,12 @@ def confirm_usage(
 
     if problems:
         raise ConsumptionError(problems)
+    if not plan:
+        # Ни одной строки списания: у инструментов нет расхода (принтер не
+        # передал пофиловый вес) или он нулевой. Пометить такую печать
+        # «списанной» нельзя — она бы молча выпала из черновиков, а катушки
+        # остались бы нетронутыми.
+        raise ConsumptionError([{"detail": NOTHING_TO_CONSUME}])
 
     now = datetime.now(timezone.utc)
     for row, slot, spool, used, _before in plan:
