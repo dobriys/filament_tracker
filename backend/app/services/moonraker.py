@@ -521,21 +521,44 @@ def is_interrupted(job: dict) -> bool:
     return bool(status) and status not in ("completed", "in_progress")
 
 
+def _meta_list(meta: dict, *keys: str) -> list:
+    """Первое непустое поле metadata как список.
+
+    Прошивки отдают одно и то же по-разному: списком (["#FFF", …]) или
+    строкой через «;» ("#FFF;#000", у Orca ещё и в кавычках). Одиночное
+    число — тоже список из одного значения.
+    """
+    for key in keys:
+        v = meta.get(key)
+        if v is None or v == "" or v == []:
+            continue
+        if isinstance(v, str):
+            return [p.strip() for p in v.replace('"', "").split(";") if p.strip() != ""]
+        if isinstance(v, (list, tuple)):
+            return list(v)
+        return [v]
+    return []
+
+
 def job_to_parsed(job: dict) -> dict:
     """Конвертирует задание из истории Moonraker в наш формат print job.
 
     Anycubic/Rinkhals кладут в metadata пофиловый расход в граммах
     (filament_weights), материалы и цвета — этого достаточно для списания.
+    Moonraker Snapmaker U1 называет те же данные иначе: filament_weight
+    (в единственном числе), filament_used_mm и filament_colour строкой
+    через «;».
 
     Для оборванных печатей веса слайсера игнорируются: единственная честная
     величина — filament_used, длина, реально выдавленная до остановки.
     """
     meta = job.get("metadata", {}) or {}
     interrupted = is_interrupted(job)
-    weights = [] if interrupted else (meta.get("filament_weights") or [])
-    types = [t.strip() for t in (meta.get("filament_type") or "").replace('"', "").split(";") if t.strip() != ""]
-    colors = meta.get("filament_colors") or meta.get("extruder_colors") or []
-    n = 0 if interrupted else max(len(weights), len(types), len(colors))
+    weights = [] if interrupted else _meta_list(meta, "filament_weights", "filament_weight")
+    lengths = [] if interrupted else _meta_list(meta, "filament_used_mm")
+    types = _meta_list(meta, "filament_type")
+    colors = _meta_list(meta, "filament_colors", "extruder_colors", "filament_colour")
+    n = 0 if interrupted else max(len(weights), len(lengths), len(types), len(colors))
     tools = []
     for i in range(n):
         tools.append(
@@ -544,7 +567,7 @@ def job_to_parsed(job: dict) -> dict:
                 "material": types[i] if i < len(types) else None,
                 "color_hex": colors[i] if i < len(colors) else None,
                 "used_g": weights[i] if i < len(weights) else None,
-                "used_mm": None,
+                "used_mm": lengths[i] if i < len(lengths) else None,
                 "density_g_cm3": None,
             }
         )

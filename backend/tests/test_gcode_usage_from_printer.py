@@ -136,3 +136,49 @@ def test_enrich_skips_interrupted_print():
     assert enrich_from_gcode(_printer(_serving(U1_TAIL.encode(), calls=calls)), job, parsed) is False
     assert calls == []
     assert parsed["tools"][0]["used_mm"] == 800.0
+
+
+# Metadata того же файла, как её отдаёт Moonraker Snapmaker U1 (сокращено):
+# пофиловые данные есть, но под своими именами.
+U1_REAL_META = {
+    "slicer": "OrcaSlicer",
+    "slicer_version": "2.6.0-dev",
+    "estimated_time": 706,
+    "filament_type": "PLA;PLA;PLA;PLA",
+    "filament_weight": [6.9, 0.0, 0.0, 0.0],
+    "filament_colour": "#080A0D;#D9DFE5;#E72F1D;#F4C032",
+    "filament_total": 2332.62,
+    "filament_weight_total": 6.9,
+    "filament_used_mm": [2332.62, 0.0, 0.0, 0.0],
+}
+
+
+def test_u1_history_fields_are_read_without_download():
+    job = {**U1_JOB, "metadata": U1_REAL_META}
+    parsed = job_to_parsed(job)
+
+    assert [t["used_g"] for t in parsed["tools"]] == [6.9, 0.0, 0.0, 0.0]
+    assert [t["used_mm"] for t in parsed["tools"]] == [2332.62, 0.0, 0.0, 0.0]
+    assert [t["color_hex"] for t in parsed["tools"]] == ["#080A0D", "#D9DFE5", "#E72F1D", "#F4C032"]
+    assert parsed["total_filament_used_g"] == 6.9
+
+    # Граммы уже есть — файл с принтера качать незачем.
+    calls = []
+    assert enrich_from_gcode(_printer(_serving(U1_TAIL.encode(), calls=calls)), job, parsed) is False
+    assert calls == []
+
+
+def test_u1_lengths_only_still_count_as_usage():
+    """Нет весов, есть длины по головкам — граммы посчитаются из катушки."""
+    meta = {k: v for k, v in U1_REAL_META.items() if k != "filament_weight"}
+    parsed = job_to_parsed({**U1_JOB, "metadata": meta})
+    slots = [SimpleNamespace(slot_index=i, current_spool_id=f"s{i}", id=f"slot{i}") for i in range(1, 5)]
+    assert resolve_slot_mappings(parsed["tools"], slots) == [{"tool_index": 0, "slot_id": "slot1"}]
+
+
+def test_u1_interrupted_ignores_per_tool_lengths():
+    """Оборванная печать: пофиловые длины слайсера — на всю модель, берём факт."""
+    job = {**U1_JOB, "status": "cancelled", "filament_used": 800.0, "metadata": U1_REAL_META}
+    parsed = job_to_parsed(job)
+    assert len(parsed["tools"]) == 1
+    assert parsed["tools"][0]["used_mm"] == 800.0
