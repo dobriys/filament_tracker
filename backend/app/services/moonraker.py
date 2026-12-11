@@ -12,6 +12,13 @@ DEFAULT_TIMEOUT = 5.0
 # Превью отдаём вместе с JSON (data-URL), поэтому ограничиваем размер: обычные
 # миниатюры слайсера — единицы килобайт.
 MAX_THUMBNAIL_BYTES = 512 * 1024
+# Пофиловый расход слайсеры семейства Prusa/Orca пишут в самый конец gcode,
+# после блока настроек (у Orca он ~60 КБ). Берём хвост с запасом — сам файл
+# бывает на сотни мегабайт.
+GCODE_TAIL_BYTES = 1024 * 1024
+# Если Moonraker не поддержал Range и отдаёт файл целиком — дальше не читаем.
+GCODE_MAX_SCAN_BYTES = 256 * 1024 * 1024
+_PER_TOOL_USAGE_RE = re.compile(r"^;\s*filament used \[(?:g|mm)\]\s*=", re.M)
 # Управление текущей печатью — эндпоинты /printer/print/<действие>.
 PRINT_ACTIONS = ("pause", "resume", "cancel")
 # Пауза и отмена отрабатывают макросами прошивки (отвод головы, подъём стола),
@@ -580,6 +587,68 @@ def job_to_parsed(job: dict) -> dict:
     }
 
 
+def _tool_used(t: dict) -> bool:
+    return float(t.get("used_g") or 0) > 0 or float(t.get("used_mm") or 0) > 0
+
+
+def usage_from_gcode(data: bytes, filename: str | None) -> list[dict] | None:
+    """Пофиловый расход из (хвоста) gcode-файла — тем же разборщиком, что и
+    ручная загрузка.
+
+    Берём только явный пофиловый список «; filament used [g|mm] = a, b, c»:
+    один лишь «total filament used» не говорит, какая головка печатала, и
+    при нескольких катушках списал бы не с той.
+    """
+    from app.services.gcode_parser import parse_gcode
+
+    text = data.decode("utf-8", errors="replace")
+    if not _PER_TOOL_USAGE_RE.search(text):
+        return None
+    tools = parse_gcode(text, filename or "").get("tools") or []
+    return tools if any(_tool_used(t) for t in tools) else None
+
+
+def enrich_from_gcode(client: "MoonrakerClient", job: dict, parsed: dict) -> bool:
+    """Дополнить печать пофиловым расходом из файла на принтере.
+
+    Moonraker не всегда кладёт в историю filament_weights (так у Snapmaker U1):
+    тогда инструменты приходят без расхода, сопоставлять со слотами нечего, а
+    сам gcode с нужной строкой лежит на принтере. Скачиваем его хвост.
+
+    Оборванные печати не трогаем: вес слайсера — на всю модель, а честная
+    величина там только выдавленная длина (см. job_to_parsed).
+
+    True — расход подставлен. Никогда не бросает: это лишь улучшение данных.
+    """
+    if is_interrupted(job):
+        return False
+    tools = parsed.get("tools") or []
+    if any(float(t.get("used_g") or 0) > 0 for t in tools):
+        return False  # пофиловые граммы уже есть
+    filename = job.get("filename")
+    if not filename:
+        return False
+    try:
+        data = client.fetch_gcode_tail(filename)
+        found = usage_from_gcode(data, filename) if data else None
+    except Exception:
+        return False
+    if not found:
+        return False
+    # Материал и цвет — из файла; если там их нет, оставляем из истории.
+    by_index = {t["tool_index"]: t for t in tools}
+    for t in found:
+        old = by_index.get(t["tool_index"]) or {}
+        t["material"] = t.get("material") or old.get("material")
+        t["color_hex"] = t.get("color_hex") or old.get("color_hex")
+    parsed["tools"] = found
+    parsed["tool_count"] = len(found)
+    if parsed.get("total_filament_used_g") is None:
+        grams = sum(float(t.get("used_g") or 0) for t in found)
+        parsed["total_filament_used_g"] = round(grams, 2) if grams else None
+    return True
+
+
 _MATERIALS = ("PLA+", "PETG", "PLA", "ABS", "ASA", "TPU", "PVA", "HIPS", "PC", "PA", "PP")
 
 
@@ -692,6 +761,37 @@ class MoonrakerClient:
             if len(resp.content) > max_bytes:
                 return None
             return resp.content, resp.headers.get("content-type", "image/png")
+
+    def fetch_gcode_tail(self, filename: str, tail_bytes: int = GCODE_TAIL_BYTES) -> bytes | None:
+        """Последние tail_bytes байт gcode-файла с принтера.
+
+        Просим Range; если Moonraker его не поддержал и отдал файл целиком,
+        читаем потоком и держим только хвост. None — файла нет (удалён) или он
+        больше GCODE_MAX_SCAN_BYTES.
+        """
+        from urllib.parse import quote
+
+        with httpx.Client(
+            timeout=self.timeout, headers=self.headers, transport=self._transport
+        ) as client:
+            with client.stream(
+                "GET",
+                f"{self.base}/server/files/gcodes/{quote(filename)}",
+                headers={"Range": f"bytes=-{tail_bytes}"},
+            ) as resp:
+                if resp.status_code == 404:
+                    return None
+                resp.raise_for_status()
+                buf = bytearray()
+                seen = 0
+                for chunk in resp.iter_bytes():
+                    seen += len(chunk)
+                    if seen > GCODE_MAX_SCAN_BYTES:
+                        return None
+                    buf += chunk
+                    if len(buf) > tail_bytes:
+                        del buf[: len(buf) - tail_bytes]
+                return bytes(buf)
 
     def fetch_thumbnail(self, filename: str) -> dict | None:
         """Превью модели по имени gcode-файла — как data-URL.

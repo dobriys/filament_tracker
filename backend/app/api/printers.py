@@ -796,14 +796,17 @@ def import_moonraker_job(
     )
     if existing is not None:
         return {"print_job_id": str(existing.id), "status": existing.status}
+    client = _moonraker_client(printer)
     try:
-        jobs = _moonraker_client(printer).history_raw(limit=100)
+        jobs = client.history_raw(limit=100)
     except Exception as e:
         raise HTTPException(status_code=502, detail=f"Moonraker недоступен: {e}")
     raw = next((j for j in jobs if str(j.get("job_id")) == job_id), None)
     if raw is None:
         raise HTTPException(status_code=404, detail="Задание не найдено в истории Moonraker")
     parsed = moonraker.job_to_parsed(raw)
+    # Нет пофилового веса в истории — берём его из самого файла на принтере.
+    moonraker.enrich_from_gcode(client, raw, parsed)
     job = print_job_service.create_from_parsed(
         db, owner=user, printer_id=printer.id, parsed=parsed, source="moonraker"
     )

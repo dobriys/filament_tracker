@@ -241,6 +241,12 @@ def poll_printer(db: Session, printer: Printer, *, auto_consume: bool) -> dict:
     )
     for raw in sorted(new_jobs, key=lambda j: j.get("end_time") or 0):
         parsed = job_to_parsed(raw)
+        if moonraker.enrich_from_gcode(_client(printer), raw, parsed):
+            diagnostics.event(
+                "info", "poller",
+                f"Расход по инструментам взят из файла на принтере: «{parsed.get('file_name')}»",
+                category="import", context={"printer": printer.name},
+            )
         parsed["thumbnail"] = _job_thumbnail(printer, raw.get("filename"))
         job = print_job_service.create_from_parsed(
             db, owner=owner, printer_id=printer.id, parsed=parsed, source="moonraker"
